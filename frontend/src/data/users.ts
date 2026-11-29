@@ -1,0 +1,56 @@
+import { User } from '../types';
+
+export const INITIAL_USERS: User[] = [
+  {
+    id: 'U001',
+    username: 'admin',
+    email: 'admin@gamegrid.com',
+    password: 'admin123',
+    role: 'ADMIN',
+    avatarColor: '#a855f7',
+    avatarInitials: 'AD',
+    bio: 'Game Grid Store Operations & Catalog Lead',
+    createdAt: '2025-09-01',
+    walletBalance: 0,
+    ownedGameIds: [],
+    ownedPurchaseDates: {},
+    wishlistGameIds: [],
+    department: 'Store Operations',
+  },
+  {
+    id: 'U002',
+    username: 'gamer_john',
+    email: 'john@email.com',
+    password: 'pass123',
+    role: 'CUSTOMER',
+    avatarColor: '#b4f82b',
+    avatarInitials: 'GJ',
+    bio: 'Story-driven RPG collector & indie metroidvania enthusiast.',
+    createdAt: '2026-01-14',
+    walletBalance: 150.0,
+    ownedGameIds: ['G101', 'G106'],
+    ownedPurchaseDates: {
+      G101: '2026-10-25',
+      G106: '2026-10-25',
+    },
+    wishlistGameIds: ['G102', 'G103'],
+  },
+  {
+    id: 'U003',
+    username: 'cyber_sam',
+    email: 'sam@email.com',
+    password: 'pass123',
+    role: 'CUSTOMER',
+    avatarColor: '#38bdf8',
+    avatarInitials: 'CS',
+    bio: 'Souls-like completionist & sci-fi explorer.',
+    createdAt: '2026-03-08',
+    walletBalance: 80.0,
+    ownedGameIds: ['G103'],
+    ownedPurchaseDates: {
+      G103: '2026-10-28',
+    },
+    wishlistGameIds: ['G104'],
+  },
+];
+

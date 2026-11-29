@@ -30,6 +30,6 @@ public class CartItem {
 
     @Override
     public String toString() {
-        return String.format("%s - $%.2f", game.getTitle(), priceAtAddition);
+        return String.format("%s - ₹%.2f", game.getTitle(), priceAtAddition);
     }
 }

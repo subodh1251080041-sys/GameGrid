@@ -37,7 +37,7 @@ public class DeluxeGame extends Game {
         StringBuilder sb = new StringBuilder("Includes: Base Game");
         if (seasonPassIncluded) sb.append(" + Season Pass");
         if (soundtrackIncluded) sb.append(" + Digital OST & Artbook");
-        sb.append(String.format(" (+$%.2f premium value)", bundlePremium));
+        sb.append(String.format(" (+₹%.2f premium value)", bundlePremium));
         return sb.toString();
     }
 

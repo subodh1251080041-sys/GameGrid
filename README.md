@@ -1,22 +1,68 @@
 # 🎮 Game Grid — A Digital Game Purchase Store
 > **Course Project:** Object-Oriented Programming in Java (OOPS CP)  
-> **Tech Stack:** Java 17+ (Core Java, OOPS, Collections, File I/O, Streams)
+> **Tech Stack:** Java 17+ (Core Java, OOPS, Collections, Streams, MongoDB Java Driver)
 
 ---
 
 ## 📌 1. Project Overview
 
-**Game Grid** is an enterprise-grade digital game store console platform (inspired by Steam, Epic Games Store, and GOG) built strictly adhering to **Object-Oriented Programming (OOP)** principles in Pure Java.
+**Game Grid** is an enterprise-grade digital game store console platform (inspired by Steam, Epic Games Store, and GOG) built strictly adhering to **Object-Oriented Programming (OOP)** principles in Java, backed by **MongoDB Community Server** and inspectable via **MongoDB Compass**.
 
 ### Key Highlights:
 - **Interactive Console UI**: Aesthetic ANSI colored menus, formatted ASCII data tables, and purchase receipts.
-- **Persistent Storage**: All games, user profiles, shopping carts, transactions, coupons, and reviews persist in human-readable CSV files (`data/*.csv`) across app restarts.
-- **Auto-Seeding**: Automatically seeds a catalog of popular titles (e.g., *The Witcher 3, Cyberpunk 2077, Elden Ring, Hades II, Baldur's Gate 3*), default test users, promo codes, and reviews on first boot.
-- **Zero External Dependencies**: Pure Java Standard Edition.
+- **MongoDB Persistence**: All games, user profiles (with PBKDF2 password hashing), shopping carts/libraries, transactions, coupons, and reviews persist in MongoDB (`gamegrid` database).
+- **Idempotent Auto-Seeding & Indexing**: Automatically creates collections, unique/lookup indexes, and initial seed data only when collections are empty.
+- **Explicit CSV Migration**: Includes a dedicated `CsvToMongoMigrator` utility (`migrate.bat`) to safely import legacy `data/*.csv` files without overwriting existing MongoDB records.
 
 ---
 
-## 🚀 2. Quick Start & Execution
+## 🍃 MongoDB Setup
+
+### 1. Install MongoDB Community Server on Windows
+1. Download **MongoDB Community Server** from the official MongoDB Download Center (or install via `winget install --exact --id MongoDB.Server`).
+2. Run the `.msi` installer with **Complete** setup and keep **"Install MongoDB as a Service"** checked.
+
+### 2. Install MongoDB Compass
+1. Download **MongoDB Compass** (GUI) from the MongoDB Download Center (or install via `winget install --exact --id MongoDB.Compass.Full`).
+2. Launch **MongoDB Compass**.
+
+### 3. Start MongoDB
+- If installed as a Windows Service, MongoDB starts automatically. To start/verify manually in PowerShell (Administrator):
+  ```powershell
+  Start-Service MongoDB
+  Get-Service MongoDB
+  ```
+- Or run `mongod --dbpath "C:\data\db"` if running standalone without a Windows service.
+
+### 4. Connect Through MongoDB Compass & Verify Localhost Connection
+1. Open **MongoDB Compass**.
+2. In the **New Connection** URI box, enter:
+   ```text
+   mongodb://localhost:27017
+   ```
+3. Click **Connect**.
+4. Verify the **`gamegrid`** database appears in the left sidebar (created automatically when Game Grid runs for the first time) with all 5 collections:
+   - `games`
+   - `users`
+   - `orders`
+   - `coupons`
+   - `reviews`
+
+### 5. Environment Configuration (Optional)
+Game Grid reads MongoDB settings from environment variables with safe local defaults:
+```powershell
+MONGODB_URI=mongodb://localhost:27017
+MONGODB_DATABASE=gamegrid
+```
+
+### 6. Migrate Existing CSV Files into MongoDB
+To import legacy records from `data/*.csv` into MongoDB (preserving IDs, wallet balances, ownership, wishlists, orders, coupons, and reviews without overwriting existing MongoDB documents or deleting CSV files):
+```powershell
+.\migrate.bat
+```
+*(Or via Java: `java -Dfile.encoding=UTF-8 -cp "bin;lib\*" com.gamegrid.Main --migrate-csv`)*
+
+### 7. Run Game Grid
 
 ### Option A: Direct Batch Script (Easiest)
 In your terminal (PowerShell or CMD) or File Explorer:
@@ -27,20 +73,20 @@ In your terminal (PowerShell or CMD) or File Explorer:
 
 ### Option B: PowerShell Manual Execution
 ```powershell
-# 1. Compile all Java sources into bin
-javac -encoding UTF-8 -d bin -sourcepath src (Get-ChildItem -Recurse -Filter *.java src | ForEach-Object { $_.FullName })
+# 1. Download dependencies (first time only, if lib/ is empty)
+mvn dependency:copy-dependencies -DoutputDirectory=lib -q
 
-# 2. Run the application
-java -cp bin com.gamegrid.Main
+# 2. Compile all Java sources into bin
+javac -encoding UTF-8 -d bin -cp "src;lib\*" (Get-ChildItem -Recurse -Filter *.java src | ForEach-Object { $_.FullName })
+
+# 3. Run the application
+java "-Dfile.encoding=UTF-8" -cp "bin;lib\*" com.gamegrid.Main
 ```
 
 ### Option C: Classic Windows CMD Execution
 ```cmd
-# 1. Compile all Java sources into bin
-javac -encoding UTF-8 -d bin -sourcepath src src\com\gamegrid\model\*.java src\com\gamegrid\exception\*.java src\com\gamegrid\payment\*.java src\com\gamegrid\repository\*.java src\com\gamegrid\service\*.java src\com\gamegrid\ui\*.java src\com\gamegrid\Main.java
-
-# 2. Run the application
-java -cp bin com.gamegrid.Main
+compile.bat
+run.bat
 ```
 
 ---

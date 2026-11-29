@@ -1,172 +1,198 @@
 package com.gamegrid.repository;
 
+import com.gamegrid.database.MongoConnectionManager;
+import com.gamegrid.database.MongoDatabaseInitializer;
+import com.gamegrid.exception.DatabaseException;
 import com.gamegrid.model.Order;
+import com.mongodb.MongoException;
+import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.ReplaceOptions;
+import com.mongodb.client.model.Sorts;
+import com.mongodb.client.result.DeleteResult;
+import org.bson.Document;
 
-import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
- * CSV-backed repository for customer order history and store transaction logs.
+ * MongoDB-backed repository for customer order history and store transaction logs.
  */
 public class OrderRepository implements Repository<Order, String> {
-    private final File file;
-    private final List<Order> orders = new ArrayList<>();
 
-    public OrderRepository(String filePath) {
-        this.file = new File(filePath);
-        ensureDataDirectoryExists();
-        reload();
+    public OrderRepository() {
     }
 
-    private void ensureDataDirectoryExists() {
-        File parent = file.getParentFile();
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs();
-        }
+    public OrderRepository(String ignoredLegacyPath) {
     }
 
-    @Override
-    public synchronized void reload() {
-        orders.clear();
-        if (!file.exists() || file.length() == 0) {
-            seedDefaultOrders();
-            flush();
-            return;
-        }
-
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
-            String line;
-            boolean isHeader = true;
-            while ((line = reader.readLine()) != null) {
-                if (line.trim().isEmpty()) continue;
-                if (isHeader) {
-                    isHeader = false;
-                    continue;
-                }
-                Order order = parseCsvLine(line);
-                if (order != null) {
-                    orders.add(order);
-                }
-            }
-        } catch (IOException e) {
-            System.err.println("Warning: Error reading orders CSV: " + e.getMessage());
-        }
-    }
-
-    @Override
-    public synchronized void flush() {
-        try (PrintWriter writer = new PrintWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
-            writer.println("orderId,customerId,customerUsername,gameTitles,subtotal,discountAmount,finalTotal,paymentMethod,timestamp");
-            for (Order o : orders) {
-                writer.println(String.format("\"%s\",\"%s\",\"%s\",\"%s\",%.2f,%.2f,%.2f,\"%s\",\"%s\"",
-                        o.getOrderId(),
-                        o.getCustomerId(),
-                        o.getCustomerUsername(),
-                        String.join(";", o.getGameTitles()),
-                        o.getSubtotal(),
-                        o.getDiscountAmount(),
-                        o.getFinalTotal(),
-                        o.getPaymentMethod(),
-                        o.getTimestamp()));
-            }
-        } catch (IOException e) {
-            System.err.println("Error saving orders to file: " + e.getMessage());
-        }
-    }
-
-    private Order parseCsvLine(String line) {
-        List<String> tokens = parseCsvRow(line);
-        if (tokens.size() < 9) return null;
-        try {
-            String orderId = tokens.get(0);
-            String customerId = tokens.get(1);
-            String username = tokens.get(2);
-            String titlesRaw = tokens.get(3);
-            List<String> titles = Arrays.asList(titlesRaw.split(";"));
-            double subtotal = Double.parseDouble(tokens.get(4));
-            double discount = Double.parseDouble(tokens.get(5));
-            double total = Double.parseDouble(tokens.get(6));
-            String method = tokens.get(7);
-            String timestamp = tokens.get(8);
-
-            return new Order(orderId, customerId, username, titles, subtotal, discount, total, method, timestamp);
-        } catch (Exception e) {
-            System.err.println("Skipping malformed order CSV row: " + line);
-            return null;
-        }
-    }
-
-    private List<String> parseCsvRow(String line) {
-        List<String> tokens = new ArrayList<>();
-        StringBuilder sb = new StringBuilder();
-        boolean inQuotes = false;
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (c == '\"') {
-                inQuotes = !inQuotes;
-            } else if (c == ',' && !inQuotes) {
-                tokens.add(sb.toString().trim());
-                sb.setLength(0);
-            } else {
-                sb.append(c);
-            }
-        }
-        tokens.add(sb.toString().trim());
-        return tokens;
-    }
-
-    private void seedDefaultOrders() {
-        orders.clear();
-        orders.add(new Order("ORD-9001", "U002", "gamer_john",
-                List.of("The Witcher 3: Wild Hunt", "Hollow Knight"),
-                27.49, 0.0, 27.49, "Game Grid Digital Wallet", "2026-10-25 14:32:10"));
-        orders.add(new Order("ORD-9002", "U003", "cyber_sam",
-                List.of("Elden Ring"),
-                50.99, 10.0, 40.99, "Credit/Debit Card (•••• 4242)", "2026-10-28 18:20:05"));
+    private MongoCollection<Document> collection() {
+        return MongoConnectionManager.getDatabase()
+                .getCollection(MongoDatabaseInitializer.COLLECTION_ORDERS);
     }
 
     @Override
     public synchronized void save(Order entity) {
-        if (entity != null) {
-            orders.add(entity);
-            flush();
+        if (entity == null) return;
+        try {
+            Document doc = orderToDoc(entity);
+            collection().replaceOne(
+                    Filters.eq("orderId", entity.getOrderId()),
+                    doc,
+                    new ReplaceOptions().upsert(true)
+            );
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to save order '" + entity.getOrderId() + "' to MongoDB: " + e.getMessage(), e);
         }
     }
 
     @Override
     public synchronized Optional<Order> findById(String id) {
-        if (id == null) return Optional.empty();
-        return orders.stream()
-                .filter(o -> o.getOrderId().equalsIgnoreCase(id))
-                .findFirst();
+        if (id == null || id.trim().isEmpty()) return Optional.empty();
+        try {
+            Document doc = collection().find(
+                    Filters.regex("orderId", "^" + Pattern.quote(id.trim()) + "$", "i")
+            ).first();
+            return Optional.ofNullable(docToOrder(doc));
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to query order from MongoDB: " + e.getMessage(), e);
+        }
     }
 
     public synchronized List<Order> findByCustomerId(String customerId) {
-        if (customerId == null) return Collections.emptyList();
-        List<Order> res = new ArrayList<>();
-        for (Order o : orders) {
-            if (o.getCustomerId().equalsIgnoreCase(customerId)) {
-                res.add(o);
+        if (customerId == null || customerId.trim().isEmpty()) return new ArrayList<>();
+        try {
+            List<Order> result = new ArrayList<>();
+            for (Document doc : collection()
+                    .find(Filters.regex("userId", "^" + Pattern.quote(customerId.trim()) + "$", "i"))
+                    .sort(Sorts.ascending("transactionDate"))) {
+                Order o = docToOrder(doc);
+                if (o != null) {
+                    result.add(o);
+                }
             }
+            return result;
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to load customer orders from MongoDB: " + e.getMessage(), e);
         }
-        return res;
     }
 
     @Override
     public synchronized List<Order> findAll() {
-        return new ArrayList<>(orders);
+        try {
+            List<Order> result = new ArrayList<>();
+            for (Document doc : collection().find().sort(Sorts.descending("transactionDate"))) {
+                Order o = docToOrder(doc);
+                if (o != null) {
+                    result.add(o);
+                }
+            }
+            return result;
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to load orders from MongoDB: " + e.getMessage(), e);
+        }
     }
 
     @Override
     public synchronized boolean deleteById(String id) {
-        boolean removed = orders.removeIf(o -> o.getOrderId().equalsIgnoreCase(id));
-        if (removed) flush();
-        return removed;
+        if (id == null || id.trim().isEmpty()) return false;
+        try {
+            DeleteResult result = collection().deleteOne(
+                    Filters.regex("orderId", "^" + Pattern.quote(id.trim()) + "$", "i")
+            );
+            return result.getDeletedCount() > 0;
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to delete order from MongoDB: " + e.getMessage(), e);
+        }
     }
 
     @Override
     public synchronized boolean existsById(String id) {
         return findById(id).isPresent();
+    }
+
+    @Override
+    public synchronized void flush() {
+        // MongoDB writes are persisted immediately per operation.
+    }
+
+    @Override
+    public synchronized void reload() {
+        // Queries read live state directly from MongoDB.
+    }
+
+    public static Document orderToDoc(Order entity) {
+        List<Document> itemDocs = new ArrayList<>();
+        if (!entity.getItems().isEmpty()) {
+            for (Order.OrderItem item : entity.getItems()) {
+                itemDocs.add(new Document("gameId", item.getGameId())
+                        .append("title", item.getTitle())
+                        .append("priceAtPurchase", item.getPriceAtPurchase()));
+            }
+        } else {
+            for (String title : entity.getGameTitles()) {
+                itemDocs.add(new Document("gameId", "")
+                        .append("title", title)
+                        .append("priceAtPurchase", entity.getSubtotal()));
+            }
+        }
+
+        return new Document("orderId", entity.getOrderId())
+                .append("userId", entity.getCustomerId())
+                .append("customerUsername", entity.getCustomerUsername())
+                .append("items", itemDocs)
+                .append("gameTitles", new ArrayList<>(entity.getGameTitles()))
+                .append("subtotal", entity.getSubtotal())
+                .append("couponCode", entity.getCouponCode())
+                .append("discountAmount", entity.getDiscountAmount())
+                .append("totalAmount", entity.getFinalTotal())
+                .append("paymentMethod", entity.getPaymentMethod())
+                .append("orderStatus", entity.getOrderStatus())
+                .append("transactionDate", entity.getTimestamp());
+    }
+
+    private Order docToOrder(Document doc) {
+        if (doc == null) return null;
+        try {
+            String orderId = doc.getString("orderId");
+            String userId = doc.getString("userId");
+            String username = doc.getString("customerUsername");
+            List<String> gameTitles = doc.getList("gameTitles", String.class);
+            List<Document> rawItems = doc.getList("items", Document.class);
+            List<Order.OrderItem> items = new ArrayList<>();
+            if (rawItems != null) {
+                for (Document itemDoc : rawItems) {
+                    String gId = itemDoc.getString("gameId");
+                    String title = itemDoc.getString("title");
+                    Object p = itemDoc.get("priceAtPurchase");
+                    double price = (p instanceof Number n) ? n.doubleValue() : 0.0;
+                    items.add(new Order.OrderItem(gId, title, price));
+                    if ((gameTitles == null || gameTitles.isEmpty()) && title != null) {
+                        if (gameTitles == null) gameTitles = new ArrayList<>();
+                        gameTitles.add(title);
+                    }
+                }
+            }
+
+            double subtotal = getDouble(doc, "subtotal", 0.0);
+            String couponCode = doc.getString("couponCode");
+            double discountAmount = getDouble(doc, "discountAmount", 0.0);
+            double totalAmount = getDouble(doc, "totalAmount", 0.0);
+            String paymentMethod = doc.getString("paymentMethod");
+            String orderStatus = doc.getString("orderStatus");
+            String timestamp = doc.getString("transactionDate");
+
+            return new Order(orderId, userId, username, gameTitles, items, subtotal,
+                    couponCode, discountAmount, totalAmount, paymentMethod, orderStatus, timestamp);
+        } catch (Exception e) {
+            throw new DatabaseException("Invalid order document in MongoDB: " + doc.toJson(), e);
+        }
+    }
+
+    private double getDouble(Document doc, String key, double fallback) {
+        Object val = doc.get(key);
+        return (val instanceof Number n) ? n.doubleValue() : fallback;
     }
 }

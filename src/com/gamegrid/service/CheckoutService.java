@@ -57,7 +57,7 @@ public class CheckoutService {
             }
             Coupon coupon = optCoupon.get();
             if (subtotal < coupon.getMinOrderValue()) {
-                throw new InvalidCouponException(String.format("Promo code '%s' requires a minimum order of $%.2f. Current: $%.2f",
+                throw new InvalidCouponException(String.format("Promo code '%s' requires a minimum order of ₹%.2f. Current: ₹%.2f",
                         coupon.getCode(), coupon.getMinOrderValue(), subtotal));
             }
             discountAmount = coupon.calculateDiscount(subtotal);
@@ -70,9 +70,12 @@ public class CheckoutService {
 
         // Finalize transaction: Add games to library
         List<String> gameTitles = new ArrayList<>();
+        List<Order.OrderItem> orderItems = new ArrayList<>();
         for (CartItem item : cart.getItems()) {
-            customer.addOwnedGame(item.getGame().getId());
-            gameTitles.add(item.getGame().getTitle());
+            Game g = item.getGame();
+            customer.addOwnedGame(g.getId());
+            gameTitles.add(g.getTitle());
+            orderItems.add(new Order.OrderItem(g.getId(), g.getTitle(), g.calculateFinalPrice()));
         }
 
         // Clear cart
@@ -80,8 +83,10 @@ public class CheckoutService {
 
         // Create Order receipt
         String orderId = "ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        String appliedCoupon = couponCode != null ? couponCode.trim().toUpperCase() : "";
         Order order = new Order(orderId, customer.getId(), customer.getUsername(),
-                gameTitles, subtotal, discountAmount, finalTotal, paymentStrategy.getMethodName());
+                gameTitles, orderItems, subtotal, appliedCoupon, discountAmount, finalTotal,
+                paymentStrategy.getMethodName(), "COMPLETED", null);
 
         // Persist order and customer state
         orderRepository.save(order);
@@ -106,7 +111,7 @@ public class CheckoutService {
             }
             Coupon coupon = optCoupon.get();
             if (subtotal < coupon.getMinOrderValue()) {
-                throw new InvalidCouponException(String.format("Promo code '%s' requires minimum order of $%.2f.",
+                throw new InvalidCouponException(String.format("Promo code '%s' requires minimum order of ₹%.2f.",
                         coupon.getCode(), coupon.getMinOrderValue()));
             }
             discountAmount = coupon.calculateDiscount(subtotal);
@@ -119,8 +124,13 @@ public class CheckoutService {
         customer.addOwnedGame(game.getId());
 
         String orderId = "ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+        String appliedCoupon = couponCode != null ? couponCode.trim().toUpperCase() : "";
+        List<Order.OrderItem> orderItems = List.of(
+                new Order.OrderItem(game.getId(), game.getTitle(), subtotal)
+        );
         Order order = new Order(orderId, customer.getId(), customer.getUsername(),
-                List.of(game.getTitle()), subtotal, discountAmount, finalTotal, paymentStrategy.getMethodName());
+                List.of(game.getTitle()), orderItems, subtotal, appliedCoupon, discountAmount,
+                finalTotal, paymentStrategy.getMethodName(), "COMPLETED", null);
 
         orderRepository.save(order);
         userRepository.save(customer);

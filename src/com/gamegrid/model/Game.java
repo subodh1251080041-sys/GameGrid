@@ -174,6 +174,6 @@ public abstract class Game implements Purchasable, Discountable, Comparable<Game
 
     @Override
     public String toString() {
-        return String.format("[%s] %s | %s | $%.2f", id, title, genre, calculateFinalPrice());
+        return String.format("[%s] %s | %s | ₹%.2f", id, title, genre, calculateFinalPrice());
     }
 }

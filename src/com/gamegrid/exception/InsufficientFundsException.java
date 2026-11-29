@@ -5,7 +5,7 @@ public class InsufficientFundsException extends GameGridException {
     private double requiredAmount;
 
     public InsufficientFundsException(double currentBalance, double requiredAmount) {
-        super(String.format("Insufficient wallet funds. Current balance: $%.2f, Required: $%.2f",
+        super(String.format("Insufficient wallet funds. Current balance: ₹%.2f, Required: ₹%.2f",
                 currentBalance, requiredAmount));
         this.currentBalance = currentBalance;
         this.requiredAmount = requiredAmount;

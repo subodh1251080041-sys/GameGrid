@@ -55,7 +55,7 @@ public class CustomerView {
             System.out.printf(" [6] My Game Library (%d titles)\n", customer.getOwnedGameIds().size());
             System.out.printf(" [7] My Wishlist (%d titles)\n", customer.getWishlistGameIds().size());
             System.out.printf(" [8] Digital Wallet & Add Funds ($%.2f)\n", customer.getWalletBalance());
-            System.out.println(" [9] Purchase History & Receipts");
+            System.out.println(" [9] View Total Spends & Order History");
             System.out.println(" [10] Write a Verified Game Review");
             System.out.println(" [0] Logout");
             System.out.println("─".repeat(60));
@@ -70,7 +70,7 @@ public class CustomerView {
                 case 6 -> viewLibrary();
                 case 7 -> viewWishlist();
                 case 8 -> manageWallet();
-                case 9 -> viewOrderHistory();
+                case 9 -> viewTotalSpends();
                 case 10 -> writeReviewFlow();
                 case 0 -> {
                     System.out.println(ConsoleColors.GREEN + "Logging out... Have a great gaming session!" + ConsoleColors.RESET);
@@ -246,7 +246,7 @@ public class CustomerView {
         InputReader.pause();
     }
 
-    private void viewCartAndCheckout() {
+    public void viewCartAndCheckout() {
         Cart cart = customer.getCart();
         System.out.println("\n" + ConsoleColors.BOLD + "=== SHOPPING CART ===" + ConsoleColors.RESET);
         if (cart.isEmpty()) {
@@ -354,7 +354,7 @@ public class CustomerView {
         System.out.println(ConsoleColors.GREEN + "All games have been permanently added to your Game Grid Library!" + ConsoleColors.RESET);
     }
 
-    private void viewLibrary() {
+    public void viewLibrary() {
         System.out.println("\n" + ConsoleColors.BOLD + "=== MY GAME LIBRARY ===" + ConsoleColors.RESET);
         Set<String> ownedIds = customer.getOwnedGameIds();
         if (ownedIds.isEmpty()) {
@@ -438,7 +438,7 @@ public class CustomerView {
         }
     }
 
-    private void manageWallet() {
+    public void manageWallet() {
         System.out.println("\n" + ConsoleColors.BOLD + "=== DIGITAL WALLET ===" + ConsoleColors.RESET);
         System.out.printf("Current Balance: %s$%.2f%s\n\n", ConsoleColors.BRIGHT_GREEN, customer.getWalletBalance(), ConsoleColors.RESET);
         System.out.println("Quick Deposit Amounts:");
@@ -468,27 +468,105 @@ public class CustomerView {
         }
     }
 
-    private void viewOrderHistory() {
-        System.out.println("\n" + ConsoleColors.BOLD + "=== PURCHASE HISTORY & RECEIPTS ===" + ConsoleColors.RESET);
+    public void viewTotalSpends() {
+        System.out.println("\n" + ConsoleColors.BOLD + ConsoleColors.BRIGHT_CYAN +
+                "============================================================");
+        System.out.println("           TOTAL SPENDS & FINANCIAL SUMMARY");
+        System.out.println("============================================================" + ConsoleColors.RESET);
+
         List<Order> orders = orderRepository.findByCustomerId(customer.getId());
+
+        double totalSpent = orders.stream().mapToDouble(Order::getFinalTotal).sum();
+        double totalDiscounts = orders.stream().mapToDouble(Order::getDiscountAmount).sum();
+        int totalOrders = orders.size();
+        int totalGamesPurchased = orders.stream().mapToInt(o -> o.getGameTitles().size()).sum();
+
+        System.out.printf("  %-30s : %s%s%s\n", "Customer Account", ConsoleColors.BOLD, customer.getUsername(), ConsoleColors.RESET);
+        System.out.printf("  %-30s : %s$%.2f%s\n", "Total Amount Spent", ConsoleColors.BRIGHT_GREEN + ConsoleColors.BOLD, totalSpent, ConsoleColors.RESET);
+        System.out.printf("  %-30s : %s$%.2f%s\n", "Total Promotional Savings", ConsoleColors.BRIGHT_YELLOW, totalDiscounts, ConsoleColors.RESET);
+        System.out.printf("  %-30s : %d completed orders\n", "Total Transactions", totalOrders);
+        System.out.printf("  %-30s : %d titles\n", "Total Games Purchased", totalGamesPurchased);
+        System.out.printf("  %-30s : $%.2f\n", "Current Wallet Balance", customer.getWalletBalance());
+        System.out.printf("  %-30s : %d titles\n", "Current Library Size", customer.getOwnedGameIds().size());
+        System.out.println("=".repeat(60));
+
         if (orders.isEmpty()) {
-            System.out.println(ConsoleColors.YELLOW + "No past orders found." + ConsoleColors.RESET);
-            InputReader.pause();
-            return;
+            System.out.println(ConsoleColors.YELLOW + "No transaction history found for this account." + ConsoleColors.RESET);
+        } else {
+            System.out.println(ConsoleColors.BOLD + "\nDETAILED ORDER BREAKDOWN:" + ConsoleColors.RESET);
+            ConsoleTable table = new ConsoleTable("Order ID", "Date", "Games Purchased", "Paid", "Savings", "Payment Method");
+            for (Order o : orders) {
+                table.addRow(
+                        o.getOrderId(),
+                        o.getTimestamp(),
+                        String.join(", ", o.getGameTitles()),
+                        String.format("$%.2f", o.getFinalTotal()),
+                        String.format("$%.2f", o.getDiscountAmount()),
+                        o.getPaymentMethod()
+                );
+            }
+            table.print();
         }
 
-        ConsoleTable table = new ConsoleTable("Order ID", "Date", "Games", "Total Paid", "Payment Method");
-        for (Order o : orders) {
+        InputReader.pause();
+    }
+
+    public void printCatalogTable(List<Game> games) {
+        ConsoleTable table = new ConsoleTable("ID", "Title", "Genre", "Edition", "Price", "Discount", "Rating", "Status");
+        for (Game g : games) {
+            String disc = g.hasDiscount() ? String.format("%.0f%% OFF", g.getDiscountPercentage()) : "-";
+            String ownedTag = customer.ownsGame(g.getId()) ? ConsoleColors.GREEN + "OWNED" + ConsoleColors.RESET : "Available";
             table.addRow(
-                    o.getOrderId(),
-                    o.getTimestamp(),
-                    String.join(", ", o.getGameTitles()),
-                    String.format("$%.2f", o.getFinalTotal()),
-                    o.getPaymentMethod()
+                    g.getId(),
+                    g.getTitle(),
+                    g.getGenre().name(),
+                    g.getDisplayType(),
+                    String.format("$%.2f", g.calculateFinalPrice()),
+                    disc,
+                    String.format("%.1f★", g.getRating()),
+                    ownedTag
             );
         }
         table.print();
-        InputReader.pause();
+    }
+
+    public void purchaseGameFlow() {
+        System.out.println("\n" + ConsoleColors.BOLD + ConsoleColors.BRIGHT_YELLOW + "=== STORE CATALOG & PURCHASE GAME ===" + ConsoleColors.RESET);
+        printCatalogTable(catalogService.getAllGames());
+
+        System.out.println("\nPurchase Options: [1] Buy Game Now (1-Click) | [2] Add Game to Cart | [3] View Cart & Checkout | [0] Back");
+        int opt = InputReader.readInt("Select option", 0, 3);
+        switch (opt) {
+            case 1 -> {
+                String id = InputReader.readNonEmptyString("Enter Game ID to purchase (e.g. G101)");
+                try {
+                    Game g = catalogService.getGameById(id);
+                    quickBuyFlow(g);
+                } catch (GameNotFoundException e) {
+                    System.out.println(ConsoleColors.RED + e.getMessage() + ConsoleColors.RESET);
+                    InputReader.pause();
+                }
+            }
+            case 2 -> {
+                String id = InputReader.readNonEmptyString("Enter Game ID to add to cart");
+                try {
+                    Game g = catalogService.getGameById(id);
+                    if (customer.ownsGame(g.getId())) {
+                        System.out.println(ConsoleColors.YELLOW + "You already own '" + g.getTitle() + "' in your library!" + ConsoleColors.RESET);
+                    } else if (customer.getCart().addItem(g)) {
+                        userRepository.save(customer);
+                        System.out.println(ConsoleColors.GREEN + "✓ Added '" + g.getTitle() + "' to shopping cart!" + ConsoleColors.RESET);
+                    } else {
+                        System.out.println(ConsoleColors.YELLOW + "'" + g.getTitle() + "' is already in your cart." + ConsoleColors.RESET);
+                    }
+                } catch (GameNotFoundException e) {
+                    System.out.println(ConsoleColors.RED + e.getMessage() + ConsoleColors.RESET);
+                }
+                InputReader.pause();
+            }
+            case 3 -> viewCartAndCheckout();
+            case 0 -> {}
+        }
     }
 
     private void writeReviewFlow() {

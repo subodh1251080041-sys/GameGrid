@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 > nul
 echo ========================================================
-echo   Launching Game Grid - Game Purchase Store
+echo   Launching Game Grid - Game Purchase Store (MongoDB)
 echo ========================================================
 
 if not exist bin\com\gamegrid\Main.class (
@@ -9,5 +9,5 @@ if not exist bin\com\gamegrid\Main.class (
     call compile.bat
 )
 
-java -Dfile.encoding=UTF-8 -cp bin com.gamegrid.Main
+java -Dfile.encoding=UTF-8 -cp "bin;lib\*" com.gamegrid.Main
 pause

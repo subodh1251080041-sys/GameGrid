@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Game Grid — Digital Game Store</title>
+    <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand" onclick="switchTab('store')">
+            <div class="brand-logo">GG</div>
+            <div>
+                <div class="brand-name">GAME GRID</div>
+                <div class="brand-sub">Digital Storefront &bull; MongoDB</div>
+            </div>
+        </div>
+
+        <nav class="nav-tabs" id="navTabs">
+            <button class="tab-btn active" data-tab="store" onclick="switchTab('store')">Storefront</button>
+            <button class="tab-btn" data-tab="library" onclick="switchTab('library')">My Library <span class="badge" id="libBadge">0</span></button>
+            <button class="tab-btn" data-tab="wishlist" onclick="switchTab('wishlist')">Wishlist <span class="badge" id="wishBadge">0</span></button>
+            <button class="tab-btn" data-tab="orders" onclick="switchTab('orders')">Orders &amp; Spends</button>
+            <button class="tab-btn hidden" id="adminTabBtn" data-tab="admin" onclick="switchTab('admin')">Admin Console</button>
+        </nav>
+
+        <div class="topbar-actions">
+            <div class="db-pill" id="dbStatus" title="MongoDB Connection Status">
+                <span class="dot"></span> MongoDB
+            </div>
+
+            <button class="wallet-pill hidden" id="walletBtn" onclick="openWalletModal()">
+                <span>Wallet:</span> <strong id="walletAmount">₹0.00</strong>
+            </button>
+
+            <button class="cart-btn" onclick="openCartModal()">
+                Cart <span class="badge accent" id="cartBadge">0</span>
+            </button>
+
+            <button class="btn btn-primary" id="authBtn" onclick="openAuthModal()">Sign In</button>
+            <div class="user-menu hidden" id="userMenu">
+                <span class="user-chip" id="userNameChip"></span>
+                <button class="btn btn-ghost btn-sm" onclick="logout()">Logout</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="container">
+        <!-- STOREFRONT TAB -->
+        <section id="tab-store" class="tab-panel active">
+            <div class="hero-bar">
+                <div>
+                    <h1>Discover Your Next World</h1>
+                    <p>Live catalog synced with MongoDB (<code>gamegrid</code>). Instant delivery to your library.</p>
+                </div>
+                <div class="hero-stats" id="couponStrip"></div>
+            </div>
+
+            <div class="filters-bar">
+                <input type="search" id="searchInput" class="input" placeholder="Search games or publishers..." oninput="loadGames()" />
+                <div class="genre-chips" id="genreChips">
+                    <button class="chip active" data-genre="ALL" onclick="selectGenre('ALL')">All</button>
+                    <button class="chip" data-genre="RPG" onclick="selectGenre('RPG')">RPG</button>
+                    <button class="chip" data-genre="ACTION" onclick="selectGenre('ACTION')">Action</button>
+                    <button class="chip" data-genre="INDIE" onclick="selectGenre('INDIE')">Indie</button>
+                    <button class="chip" data-genre="ADVENTURE" onclick="selectGenre('ADVENTURE')">Adventure</button>
+                    <button class="chip" data-genre="SIMULATION" onclick="selectGenre('SIMULATION')">Simulation</button>
+                </div>
+                <select id="sortSelect" class="input select-sm" onchange="loadGames()">
+                    <option value="">Featured</option>
+                    <option value="rating">Top Rated</option>
+                    <option value="price_asc">Price: Low to High</option>
+                    <option value="price_desc">Price: High to Low</option>
+                    <option value="onSale">On Sale Only</option>
+                </select>
+            </div>
+
+            <div class="game-grid" id="gameGrid"></div>
+        </section>
+
+        <!-- LIBRARY TAB -->
+        <section id="tab-library" class="tab-panel">
+            <div class="section-head">
+                <h2>My Game Library</h2>
+                <p class="muted">Owned titles ready to launch and review.</p>
+            </div>
+            <div class="game-grid" id="libraryGrid"></div>
+        </section>
+
+        <!-- WISHLIST TAB -->
+        <section id="tab-wishlist" class="tab-panel">
+            <div class="section-head">
+                <h2>My Wishlist</h2>
+                <p class="muted">Track your saved titles and move them straight to checkout.</p>
+            </div>
+            <div class="game-grid" id="wishlistGrid"></div>
+        </section>
+
+        <!-- ORDERS & TOTAL SPENDS TAB -->
+        <section id="tab-orders" class="tab-panel">
+            <div class="section-head">
+                <h2>Total Spends &amp; Order History</h2>
+                <p class="muted">Verified transaction receipts persisted in MongoDB <code>orders</code> collection.</p>
+            </div>
+            <div class="kpi-grid" id="spendKpis"></div>
+            <div class="card table-card">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Order ID</th>
+                            <th>Date</th>
+                            <th>Games Purchased</th>
+                            <th>Coupon</th>
+                            <th>Savings</th>
+                            <th>Total Paid</th>
+                            <th>Payment Method</th>
+                        </tr>
+                    </thead>
+                    <tbody id="ordersBody"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- ADMIN CONSOLE TAB -->
+        <section id="tab-admin" class="tab-panel">
+            <div class="section-head">
+                <h2>Administrator Management Panel</h2>
+                <p class="muted">Live store analytics, Factory game publishing, discount updates, and coupon control.</p>
+            </div>
+            <div class="kpi-grid" id="adminKpis"></div>
+
+            <div class="admin-split">
+                <div class="card">
+                    <h3>Publish New Game (GameFactory)</h3>
+                    <form id="addGameForm" class="stack-form" onsubmit="adminAddGame(event)">
+                        <div class="form-row">
+                            <input class="input" name="gameId" placeholder="Game ID (e.g. G111)" required />
+                            <select class="input" name="editionType">
+                                <option value="STANDARD">Standard Edition</option>
+                                <option value="DELUXE">Deluxe Edition ★</option>
+                                <option value="EARLY_ACCESS">Early Access ⚡</option>
+                            </select>
+                        </div>
+                        <input class="input" name="title" placeholder="Game Title" required />
+                        <div class="form-row">
+                            <select class="input" name="genre">
+                                <option value="RPG">RPG</option>
+                                <option value="ACTION">ACTION</option>
+                                <option value="INDIE">INDIE</option>
+                                <option value="ADVENTURE">ADVENTURE</option>
+                                <option value="SIMULATION">SIMULATION</option>
+                                <option value="STRATEGY">STRATEGY</option>
+                            </select>
+                            <input class="input" name="publisher" placeholder="Publisher" required />
+                        </div>
+                        <div class="form-row">
+                            <input class="input" type="number" step="0.01" name="basePrice" placeholder="Base Price (₹)" required />
+                            <input class="input" type="number" step="1" min="0" max="90" name="discountPercentage" placeholder="Discount %" value="0" />
+                            <input class="input" type="number" step="0.1" min="1" max="5" name="rating" placeholder="Rating (1-5)" value="4.6" />
+                        </div>
+                        <div class="form-row">
+                            <input class="input" type="number" name="releaseYear" placeholder="Year" value="2026" />
+                            <input class="input" type="number" step="0.5" name="sizeGb" placeholder="Size (GB)" value="45" />
+                        </div>
+                        <button class="btn btn-primary" type="submit">Publish Game to MongoDB</button>
+                    </form>
+                </div>
+
+                <div class="card">
+                    <h3>Add / Update Coupon</h3>
+                    <form id="addCouponForm" class="stack-form" onsubmit="adminSaveCoupon(event)">
+                        <input class="input" name="couponCode" placeholder="Coupon Code (e.g. DIWALI30)" required />
+                        <div class="form-row">
+                            <input class="input" type="number" min="1" max="80" name="discountPercentage" placeholder="Discount %" required />
+                            <input class="input" type="number" min="0" name="minimumPurchaseAmount" placeholder="Min Order (₹)" value="500" />
+                        </div>
+                        <button class="btn btn-primary" type="submit">Save Coupon</button>
+                    </form>
+                    <h4 style="margin-top:16px">Active Coupons</h4>
+                    <div id="adminCouponsList" class="mini-list"></div>
+                </div>
+            </div>
+
+            <div class="card table-card" style="margin-top:20px">
+                <h3>Catalog Inventory Management</h3>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Title</th>
+                            <th>Edition</th>
+                            <th>Base Price</th>
+                            <th>Discount</th>
+                            <th>Final Price</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="adminGamesBody"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- AUTH MODAL -->
+    <div class="modal-backdrop hidden" id="authModal">
+        <div class="modal">
+            <div class="modal-head">
+                <h3 id="authModalTitle">Sign In to Game Grid</h3>
+                <button class="close-btn" onclick="closeModal('authModal')">&times;</button>
+            </div>
+            <div class="demo-bar">
+                <span>Quick Demo:</span>
+                <button class="btn btn-ghost btn-sm" onclick="quickLogin('gamer_john','pass123')">Customer (gamer_john)</button>
+                <button class="btn btn-ghost btn-sm" onclick="quickLogin('cyber_sam','pass123')">Customer (cyber_sam)</button>
+                <button class="btn btn-ghost btn-sm" onclick="quickLogin('admin','admin123')">Admin (admin)</button>
+            </div>
+            <div class="auth-switch">
+                <button class="tab-btn active" id="loginModeBtn" onclick="setAuthMode('login')">Sign In</button>
+                <button class="tab-btn" id="registerModeBtn" onclick="setAuthMode('register')">Register</button>
+            </div>
+            <form id="authForm" class="stack-form" onsubmit="submitAuth(event)">
+                <input class="input" id="authUsername" placeholder="Username" required />
+                <input class="input hidden" id="authEmail" type="email" placeholder="Email Address" />
+                <input class="input" id="authPassword" type="password" placeholder="Password" required />
+                <input class="input hidden" id="authDeposit" type="number" min="0" max="50000" step="100" placeholder="Initial Wallet Deposit (₹)" value="2000" />
+                <button class="btn btn-primary" type="submit" id="authSubmitBtn">Sign In</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- CART & CHECKOUT MODAL -->
+    <div class="modal-backdrop hidden" id="cartModal">
+        <div class="modal modal-lg">
+            <div class="modal-head">
+                <h3>Shopping Cart &amp; Checkout</h3>
+                <button class="close-btn" onclick="closeModal('cartModal')">&times;</button>
+            </div>
+            <div id="cartItemsContainer"></div>
+            <div id="checkoutSection" class="hidden">
+                <div class="form-row" style="margin-top:14px">
+                    <input class="input" id="checkoutCoupon" placeholder="Promo Code (e.g. SUMMER50, WELCOME20, GRID10)" />
+                </div>
+                <div class="payment-box">
+                    <label>Payment Strategy:</label>
+                    <select class="input" id="paymentMethodSelect" onchange="togglePaymentFields()">
+                        <option value="WALLET">Game Grid Digital Wallet</option>
+                        <option value="CARD">Credit / Debit Card</option>
+                        <option value="UPI">UPI Instant Transfer</option>
+                    </select>
+                </div>
+                <div id="cardFields" class="form-row hidden" style="margin-top:10px">
+                    <input class="input" id="cardNumber" placeholder="16-digit Card Number" value="4242424242424242" />
+                    <input class="input" id="cardExpiry" placeholder="MM/YY" value="12/29" />
+                </div>
+                <div id="upiFields" class="form-row hidden" style="margin-top:10px">
+                    <input class="input" id="upiId" placeholder="UPI ID (e.g. gamer@okaxis)" value="gamer@okaxis" />
+                </div>
+                <div class="modal-foot">
+                    <div>
+                        <div class="muted">Subtotal</div>
+                        <strong class="price-lg" id="cartSubtotal">₹0.00</strong>
+                    </div>
+                    <button class="btn btn-primary" onclick="submitCheckout()">Complete Purchase</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- WALLET MODAL -->
+    <div class="modal-backdrop hidden" id="walletModal">
+        <div class="modal">
+            <div class="modal-head">
+                <h3>Digital Wallet</h3>
+                <button class="close-btn" onclick="closeModal('walletModal')">&times;</button>
+            </div>
+            <p>Current Balance: <strong class="price-lg" id="modalWalletBal">₹0.00</strong></p>
+            <div class="quick-topups">
+                <button class="btn btn-ghost" onclick="depositFunds(500)">+ ₹500</button>
+                <button class="btn btn-ghost" onclick="depositFunds(1000)">+ ₹1,000</button>
+                <button class="btn btn-ghost" onclick="depositFunds(2000)">+ ₹2,000</button>
+                <button class="btn btn-ghost" onclick="depositFunds(5000)">+ ₹5,000</button>
+            </div>
+            <form class="form-row" style="margin-top:14px" onsubmit="depositCustom(event)">
+                <input class="input" type="number" id="customDepositInput" min="10" max="100000" placeholder="Custom amount (₹)" required />
+                <button class="btn btn-primary" type="submit">Add Funds</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- GAME DETAILS & REVIEWS MODAL -->
+    <div class="modal-backdrop hidden" id="gameModal">
+        <div class="modal modal-lg">
+            <div class="modal-head">
+                <h3 id="gameModalTitle">Game Details</h3>
+                <button class="close-btn" onclick="closeModal('gameModal')">&times;</button>
+            </div>
+            <div id="gameModalBody"></div>
+        </div>
+    </div>
+
+    <div class="toast-container" id="toastContainer"></div>
+    <script src="/app.js"></script>
+</body>
+</html>

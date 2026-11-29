@@ -42,16 +42,16 @@ public class InputReader {
 
     public static double readDouble(String prompt, double min, double max) {
         while (true) {
-            System.out.print(ConsoleColors.YELLOW + prompt + ConsoleColors.RESET + ": $");
+            System.out.print(ConsoleColors.YELLOW + prompt + ConsoleColors.RESET + ": ₹");
             String input = scanner.nextLine().trim();
             try {
                 double val = Double.parseDouble(input);
                 if (val >= min && val <= max) {
                     return val;
                 }
-                System.out.printf(ConsoleColors.RED + "Amount must be between $%.2f and $%.2f.\n" + ConsoleColors.RESET, min, max);
+                System.out.printf(ConsoleColors.RED + "Amount must be between ₹%.2f and ₹%.2f.\n" + ConsoleColors.RESET, min, max);
             } catch (NumberFormatException e) {
-                System.out.println(ConsoleColors.RED + "Invalid price format. Please enter a valid number (e.g., 29.99)." + ConsoleColors.RESET);
+                System.out.println(ConsoleColors.RED + "Invalid price format. Please enter a valid number (e.g., 999.00)." + ConsoleColors.RESET);
             }
         }
     }

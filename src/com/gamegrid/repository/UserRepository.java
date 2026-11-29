@@ -1,232 +1,165 @@
 package com.gamegrid.repository;
 
+import com.gamegrid.database.MongoConnectionManager;
+import com.gamegrid.database.MongoDatabaseInitializer;
+import com.gamegrid.exception.DatabaseException;
 import com.gamegrid.model.Admin;
 import com.gamegrid.model.Customer;
 import com.gamegrid.model.User;
+import com.mongodb.MongoException;
+import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.ReplaceOptions;
+import com.mongodb.client.result.DeleteResult;
+import org.bson.Document;
 
-import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
- * CSV-backed repository for User accounts (Customers & Admins).
- * Demonstrates Polymorphic storage and File I/O.
+ * MongoDB-backed repository for User accounts (Customers & Admins).
  */
 public class UserRepository implements Repository<User, String> {
-    private final File file;
-    private final Map<String, User> userMap = new LinkedHashMap<>();
 
-    public UserRepository(String filePath) {
-        this.file = new File(filePath);
-        ensureDataDirectoryExists();
-        reload();
+    public UserRepository() {
     }
 
-    private void ensureDataDirectoryExists() {
-        File parent = file.getParentFile();
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs();
-        }
+    public UserRepository(String ignoredLegacyPath) {
     }
 
-    @Override
-    public synchronized void reload() {
-        userMap.clear();
-        if (!file.exists() || file.length() == 0) {
-            seedDefaultUsers();
-            flush();
-            return;
-        }
-
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
-            String line;
-            boolean isHeader = true;
-            while ((line = reader.readLine()) != null) {
-                if (line.trim().isEmpty()) continue;
-                if (isHeader) {
-                    isHeader = false;
-                    continue;
-                }
-                User user = parseCsvLine(line);
-                if (user != null) {
-                    userMap.put(user.getUsername().toLowerCase(), user);
-                }
-            }
-        } catch (IOException e) {
-            System.err.println("Warning: Error reading users CSV. Seeding defaults: " + e.getMessage());
-            seedDefaultUsers();
-            flush();
-        }
-    }
-
-    @Override
-    public synchronized void flush() {
-        try (PrintWriter writer = new PrintWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
-            writer.println("role,id,username,email,password,walletBalance,ownedGames,wishlistGames,department");
-            for (User user : userMap.values()) {
-                writer.println(toCsvLine(user));
-            }
-        } catch (IOException e) {
-            System.err.println("Error saving users to file: " + e.getMessage());
-        }
-    }
-
-    private String toCsvLine(User user) {
-        if (user instanceof Customer) {
-            Customer c = (Customer) user;
-            String owned = String.join(";", c.getOwnedGameIds());
-            String wishlist = String.join(";", c.getWishlistGameIds());
-            return String.format("CUSTOMER,\"%s\",\"%s\",\"%s\",\"%s\",%.2f,\"%s\",\"%s\",\"\"",
-                    escape(c.getId()),
-                    escape(c.getUsername()),
-                    escape(c.getEmail()),
-                    escape(c.getPassword()),
-                    c.getWalletBalance(),
-                    escape(owned),
-                    escape(wishlist));
-        } else if (user instanceof Admin) {
-            Admin a = (Admin) user;
-            return String.format("ADMIN,\"%s\",\"%s\",\"%s\",\"%s\",0.0,\"\",\"\",\"%s\"",
-                    escape(a.getId()),
-                    escape(a.getUsername()),
-                    escape(a.getEmail()),
-                    escape(a.getPassword()),
-                    escape(a.getDepartment()));
-        }
-        return "";
-    }
-
-    private User parseCsvLine(String line) {
-        List<String> tokens = parseCsvRow(line);
-        if (tokens.size() < 5) return null;
-
-        try {
-            String role = tokens.get(0).trim().toUpperCase();
-            String id = tokens.get(1);
-            String username = tokens.get(2);
-            String email = tokens.get(3);
-            String password = tokens.get(4);
-
-            if ("ADMIN".equals(role)) {
-                String dept = tokens.size() > 8 ? tokens.get(8) : "Operations";
-                return new Admin(id, username, email, password, dept);
-            } else {
-                double balance = tokens.size() > 5 && !tokens.get(5).isEmpty() ? Double.parseDouble(tokens.get(5)) : 0.0;
-                Customer customer = new Customer(id, username, email, password, balance);
-                if (tokens.size() > 6 && !tokens.get(6).isEmpty()) {
-                    String[] owned = tokens.get(6).split(";");
-                    for (String gId : owned) {
-                        if (!gId.trim().isEmpty()) customer.addOwnedGame(gId.trim().toUpperCase());
-                    }
-                }
-                if (tokens.size() > 7 && !tokens.get(7).isEmpty()) {
-                    String[] wish = tokens.get(7).split(";");
-                    for (String wId : wish) {
-                        if (!wId.trim().isEmpty()) customer.addToWishlist(wId.trim().toUpperCase());
-                    }
-                }
-                return customer;
-            }
-        } catch (Exception e) {
-            System.err.println("Skipping malformed user CSV line: " + line);
-            return null;
-        }
-    }
-
-    private List<String> parseCsvRow(String line) {
-        List<String> tokens = new ArrayList<>();
-        StringBuilder sb = new StringBuilder();
-        boolean inQuotes = false;
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (c == '\"') {
-                inQuotes = !inQuotes;
-            } else if (c == ',' && !inQuotes) {
-                tokens.add(sb.toString().trim());
-                sb.setLength(0);
-            } else {
-                sb.append(c);
-            }
-        }
-        tokens.add(sb.toString().trim());
-        return tokens;
-    }
-
-    private String escape(String s) {
-        if (s == null) return "";
-        return s.replace("\"", "");
-    }
-
-    private void seedDefaultUsers() {
-        userMap.clear();
-
-        // Administrator account
-        Admin admin = new Admin("U001", "admin", "admin@gamegrid.com", "admin123", "Store Operations");
-        userMap.put(admin.getUsername().toLowerCase(), admin);
-
-        // Preloaded customer with some games & balance
-        Customer customer1 = new Customer("U002", "gamer_john", "john@email.com", "pass123", 150.00);
-        customer1.addOwnedGame("G101");
-        customer1.addOwnedGame("G106");
-        customer1.addToWishlist("G102");
-        customer1.addToWishlist("G103");
-        userMap.put(customer1.getUsername().toLowerCase(), customer1);
-
-        // Another customer
-        Customer customer2 = new Customer("U003", "cyber_sam", "sam@email.com", "pass123", 80.00);
-        customer2.addOwnedGame("G103");
-        customer2.addToWishlist("G104");
-        userMap.put(customer2.getUsername().toLowerCase(), customer2);
+    private MongoCollection<Document> collection() {
+        return MongoConnectionManager.getDatabase()
+                .getCollection(MongoDatabaseInitializer.COLLECTION_USERS);
     }
 
     @Override
     public synchronized void save(User entity) {
-        if (entity != null) {
-            userMap.put(entity.getUsername().toLowerCase(), entity);
-            flush();
+        if (entity == null) return;
+        try {
+            Document existing = collection().find(Filters.eq("userId", entity.getId())).first();
+            String now = Instant.now().toString();
+            Document doc = MongoDatabaseInitializer.userToDoc(entity, now);
+            if (existing != null && existing.getString("createdAt") != null) {
+                doc.put("createdAt", existing.getString("createdAt"));
+            }
+            collection().replaceOne(
+                    Filters.eq("userId", entity.getId()),
+                    doc,
+                    new ReplaceOptions().upsert(true)
+            );
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to save user '" + entity.getUsername() + "' to MongoDB: " + e.getMessage(), e);
         }
     }
 
     @Override
     public synchronized Optional<User> findById(String id) {
-        if (id == null) return Optional.empty();
-        for (User u : userMap.values()) {
-            if (u.getId().equalsIgnoreCase(id)) {
-                return Optional.of(u);
-            }
+        if (id == null || id.trim().isEmpty()) return Optional.empty();
+        try {
+            Document doc = collection().find(
+                    Filters.regex("userId", "^" + Pattern.quote(id.trim()) + "$", "i")
+            ).first();
+            return Optional.ofNullable(docToUser(doc));
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to query user by ID from MongoDB: " + e.getMessage(), e);
         }
-        return Optional.empty();
     }
 
     public synchronized Optional<User> findByUsername(String username) {
-        if (username == null) return Optional.empty();
-        return Optional.ofNullable(userMap.get(username.trim().toLowerCase()));
+        if (username == null || username.trim().isEmpty()) return Optional.empty();
+        try {
+            Document doc = collection().find(
+                    Filters.regex("username", "^" + Pattern.quote(username.trim()) + "$", "i")
+            ).first();
+            return Optional.ofNullable(docToUser(doc));
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to query user by username from MongoDB: " + e.getMessage(), e);
+        }
     }
 
     @Override
     public synchronized List<User> findAll() {
-        return new ArrayList<>(userMap.values());
+        try {
+            List<User> users = new ArrayList<>();
+            for (Document doc : collection().find()) {
+                User u = docToUser(doc);
+                if (u != null) {
+                    users.add(u);
+                }
+            }
+            return users;
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to load users from MongoDB: " + e.getMessage(), e);
+        }
     }
 
     @Override
     public synchronized boolean deleteById(String id) {
-        String foundKey = null;
-        for (Map.Entry<String, User> entry : userMap.entrySet()) {
-            if (entry.getValue().getId().equalsIgnoreCase(id)) {
-                foundKey = entry.getKey();
-                break;
-            }
+        if (id == null || id.trim().isEmpty()) return false;
+        try {
+            DeleteResult result = collection().deleteOne(
+                    Filters.regex("userId", "^" + Pattern.quote(id.trim()) + "$", "i")
+            );
+            return result.getDeletedCount() > 0;
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to delete user from MongoDB: " + e.getMessage(), e);
         }
-        if (foundKey != null) {
-            userMap.remove(foundKey);
-            flush();
-            return true;
-        }
-        return false;
     }
 
     @Override
     public synchronized boolean existsById(String id) {
         return findById(id).isPresent();
+    }
+
+    @Override
+    public synchronized void flush() {
+        // MongoDB writes are persisted immediately per operation.
+    }
+
+    @Override
+    public synchronized void reload() {
+        // Queries read live state directly from MongoDB.
+    }
+
+    private User docToUser(Document doc) {
+        if (doc == null) return null;
+        try {
+            String role = doc.getString("role");
+            String id = doc.getString("userId");
+            String username = doc.getString("username");
+            String email = doc.getString("email");
+            String passwordHash = doc.getString("passwordHash");
+            if (passwordHash == null) {
+                passwordHash = doc.getString("password");
+            }
+
+            if ("ADMIN".equalsIgnoreCase(role)) {
+                String dept = doc.getString("department");
+                return new Admin(id, username, email, passwordHash, dept);
+            } else {
+                Object balObj = doc.get("walletBalance");
+                double balance = (balObj instanceof Number n) ? n.doubleValue() : 0.0;
+                Customer customer = new Customer(id, username, email, passwordHash, balance);
+
+                List<String> owned = doc.getList("ownedGames", String.class);
+                if (owned != null) {
+                    for (String gameId : owned) {
+                        customer.addOwnedGame(gameId);
+                    }
+                }
+                List<String> wishlist = doc.getList("wishlist", String.class);
+                if (wishlist != null) {
+                    for (String gameId : wishlist) {
+                        customer.addToWishlist(gameId);
+                    }
+                }
+                return customer;
+            }
+        } catch (Exception e) {
+            throw new DatabaseException("Invalid user document in MongoDB: " + doc.toJson(), e);
+        }
     }
 }

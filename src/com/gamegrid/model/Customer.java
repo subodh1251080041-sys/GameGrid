@@ -29,7 +29,7 @@ public class Customer extends User {
 
     @Override
     public String getDashboardGreeting() {
-        return String.format("Welcome back, Gamer %s! Wallet: $%.2f | Library: %d games",
+        return String.format("Welcome back, Gamer %s! Wallet: ₹%.2f | Library: %d games",
                 getUsername(), walletBalance, ownedGameIds.size());
     }
 

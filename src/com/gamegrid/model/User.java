@@ -1,5 +1,7 @@
 package com.gamegrid.model;
 
+import com.gamegrid.util.PasswordUtil;
+
 import java.util.Objects;
 
 /**
@@ -61,7 +63,7 @@ public abstract class User {
     }
 
     public boolean verifyPassword(String inputPassword) {
-        return this.password != null && this.password.equals(inputPassword);
+        return PasswordUtil.verify(inputPassword, this.password);
     }
 
     @Override

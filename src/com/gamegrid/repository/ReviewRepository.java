@@ -1,159 +1,159 @@
 package com.gamegrid.repository;
 
+import com.gamegrid.database.MongoConnectionManager;
+import com.gamegrid.database.MongoDatabaseInitializer;
+import com.gamegrid.exception.DatabaseException;
 import com.gamegrid.model.Review;
+import com.mongodb.MongoException;
+import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.ReplaceOptions;
+import com.mongodb.client.result.DeleteResult;
+import org.bson.Document;
 
-import java.io.*;
-import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
- * CSV-backed repository for customer ratings and reviews.
+ * MongoDB-backed repository for customer ratings and reviews.
  */
 public class ReviewRepository implements Repository<Review, String> {
-    private final File file;
-    private final List<Review> reviews = new ArrayList<>();
 
-    public ReviewRepository(String filePath) {
-        this.file = new File(filePath);
-        ensureDataDirectoryExists();
-        reload();
+    public ReviewRepository() {
     }
 
-    private void ensureDataDirectoryExists() {
-        File parent = file.getParentFile();
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs();
-        }
+    public ReviewRepository(String ignoredLegacyPath) {
     }
 
-    @Override
-    public synchronized void reload() {
-        reviews.clear();
-        if (!file.exists() || file.length() == 0) {
-            seedDefaultReviews();
-            flush();
-            return;
-        }
-
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
-            String line;
-            boolean isHeader = true;
-            while ((line = reader.readLine()) != null) {
-                if (line.trim().isEmpty()) continue;
-                if (isHeader) {
-                    isHeader = false;
-                    continue;
-                }
-                Review r = parseCsvLine(line);
-                if (r != null) {
-                    reviews.add(r);
-                }
-            }
-        } catch (IOException e) {
-            System.err.println("Warning: Error reading reviews CSV: " + e.getMessage());
-        }
+    private MongoCollection<Document> collection() {
+        return MongoConnectionManager.getDatabase()
+                .getCollection(MongoDatabaseInitializer.COLLECTION_REVIEWS);
     }
 
-    @Override
-    public synchronized void flush() {
-        try (PrintWriter writer = new PrintWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
-            writer.println("id,gameId,username,rating,comment,timestamp");
-            for (Review r : reviews) {
-                writer.println(String.format("\"%s\",\"%s\",\"%s\",%d,\"%s\",\"%s\"",
-                        r.getId(),
-                        r.getGameId(),
-                        r.getUsername(),
-                        r.getRating(),
-                        escape(r.getComment()),
-                        r.getTimestamp()));
-            }
-        } catch (IOException e) {
-            System.err.println("Error saving reviews to file: " + e.getMessage());
-        }
-    }
-
-    private Review parseCsvLine(String line) {
-        List<String> tokens = parseCsvRow(line);
-        if (tokens.size() < 6) return null;
-        try {
-            return new Review(tokens.get(0), tokens.get(1), tokens.get(2),
-                    Integer.parseInt(tokens.get(3)), tokens.get(4), tokens.get(5));
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private List<String> parseCsvRow(String line) {
-        List<String> tokens = new ArrayList<>();
-        StringBuilder sb = new StringBuilder();
-        boolean inQuotes = false;
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (c == '\"') {
-                inQuotes = !inQuotes;
-            } else if (c == ',' && !inQuotes) {
-                tokens.add(sb.toString().trim());
-                sb.setLength(0);
-            } else {
-                sb.append(c);
-            }
-        }
-        tokens.add(sb.toString().trim());
-        return tokens;
-    }
-
-    private String escape(String s) {
-        if (s == null) return "";
-        return s.replace("\"", "");
-    }
-
-    private void seedDefaultReviews() {
-        reviews.clear();
-        reviews.add(new Review("REV-1", "G101", "gamer_john", 5, "Masterpiece storytelling and atmosphere! 10/10.", "2026-10-26 11:20"));
-        reviews.add(new Review("REV-2", "G103", "cyber_sam", 5, "Incredible open world and boss mechanics. Tough but rewarding.", "2026-10-29 19:15"));
-        reviews.add(new Review("REV-3", "G104", "indie_fan", 5, "Even better combat flow than the first Hades. Phenomenal soundtrack!", "2026-10-30 14:05"));
-        reviews.add(new Review("REV-4", "G106", "gamer_john", 5, "Best metroidvania ever created. Silksong when?!", "2026-10-27 22:30"));
+    private MongoCollection<Document> usersCollection() {
+        return MongoConnectionManager.getDatabase()
+                .getCollection(MongoDatabaseInitializer.COLLECTION_USERS);
     }
 
     @Override
     public synchronized void save(Review entity) {
-        if (entity != null) {
-            reviews.add(entity);
-            flush();
+        if (entity == null) return;
+        try {
+            String userId = "";
+            if (entity.getUsername() != null && !entity.getUsername().isEmpty()) {
+                Document userDoc = usersCollection().find(
+                        Filters.regex("username", "^" + Pattern.quote(entity.getUsername()) + "$", "i")
+                ).first();
+                if (userDoc != null && userDoc.getString("userId") != null) {
+                    userId = userDoc.getString("userId");
+                }
+            }
+
+            Document doc = new Document("reviewId", entity.getId())
+                    .append("gameId", entity.getGameId().toUpperCase())
+                    .append("userId", userId)
+                    .append("username", entity.getUsername())
+                    .append("rating", entity.getRating())
+                    .append("reviewText", entity.getComment())
+                    .append("createdAt", entity.getTimestamp());
+
+            collection().replaceOne(
+                    Filters.eq("reviewId", entity.getId()),
+                    doc,
+                    new ReplaceOptions().upsert(true)
+            );
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to save review '" + entity.getId() + "' to MongoDB: " + e.getMessage(), e);
         }
     }
 
     @Override
     public synchronized Optional<Review> findById(String id) {
-        if (id == null) return Optional.empty();
-        return reviews.stream().filter(r -> r.getId().equalsIgnoreCase(id)).findFirst();
+        if (id == null || id.trim().isEmpty()) return Optional.empty();
+        try {
+            Document doc = collection().find(
+                    Filters.regex("reviewId", "^" + Pattern.quote(id.trim()) + "$", "i")
+            ).first();
+            return Optional.ofNullable(docToReview(doc));
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to query review from MongoDB: " + e.getMessage(), e);
+        }
     }
 
     public synchronized List<Review> findByGameId(String gameId) {
-        if (gameId == null) return Collections.emptyList();
-        List<Review> res = new ArrayList<>();
-        for (Review r : reviews) {
-            if (r.getGameId().equalsIgnoreCase(gameId)) {
-                res.add(r);
+        if (gameId == null || gameId.trim().isEmpty()) return new ArrayList<>();
+        try {
+            List<Review> result = new ArrayList<>();
+            for (Document doc : collection().find(Filters.eq("gameId", gameId.trim().toUpperCase()))) {
+                Review r = docToReview(doc);
+                if (r != null) {
+                    result.add(r);
+                }
             }
+            return result;
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to load reviews for game '" + gameId + "' from MongoDB: " + e.getMessage(), e);
         }
-        return res;
     }
 
     @Override
     public synchronized List<Review> findAll() {
-        return new ArrayList<>(reviews);
+        try {
+            List<Review> result = new ArrayList<>();
+            for (Document doc : collection().find()) {
+                Review r = docToReview(doc);
+                if (r != null) {
+                    result.add(r);
+                }
+            }
+            return result;
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to load reviews from MongoDB: " + e.getMessage(), e);
+        }
     }
 
     @Override
     public synchronized boolean deleteById(String id) {
-        boolean removed = reviews.removeIf(r -> r.getId().equalsIgnoreCase(id));
-        if (removed) flush();
-        return removed;
+        if (id == null || id.trim().isEmpty()) return false;
+        try {
+            DeleteResult result = collection().deleteOne(
+                    Filters.regex("reviewId", "^" + Pattern.quote(id.trim()) + "$", "i")
+            );
+            return result.getDeletedCount() > 0;
+        } catch (MongoException e) {
+            throw new DatabaseException("Failed to delete review from MongoDB: " + e.getMessage(), e);
+        }
     }
 
     @Override
     public synchronized boolean existsById(String id) {
         return findById(id).isPresent();
+    }
+
+    @Override
+    public synchronized void flush() {
+        // MongoDB writes are persisted immediately per operation.
+    }
+
+    @Override
+    public synchronized void reload() {
+        // Queries read live state directly from MongoDB.
+    }
+
+    private Review docToReview(Document doc) {
+        if (doc == null) return null;
+        try {
+            String id = doc.getString("reviewId");
+            String gameId = doc.getString("gameId");
+            String username = doc.getString("username");
+            int rating = doc.getInteger("rating", 5);
+            String comment = doc.getString("reviewText");
+            String createdAt = doc.getString("createdAt");
+            return new Review(id, gameId, username, rating, comment, createdAt);
+        } catch (Exception e) {
+            throw new DatabaseException("Invalid review document in MongoDB: " + doc.toJson(), e);
+        }
     }
 }

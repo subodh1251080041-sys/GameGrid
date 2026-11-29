@@ -83,9 +83,9 @@ public class AdminView {
                     g.getTitle(),
                     g.getGenre().name(),
                     g.getDisplayType(),
-                    String.format("$%.2f", g.getBasePrice()),
+                    String.format("₹%.2f", g.getBasePrice()),
                     g.hasDiscount() ? String.format("%.0f%%", g.getDiscountPercentage()) : "-",
-                    String.format("$%.2f", g.calculateFinalPrice()),
+                    String.format("₹%.2f", g.calculateFinalPrice()),
                     String.format("%.1f★", g.getRating())
             );
         }
@@ -119,7 +119,7 @@ public class AdminView {
         Genre genre = genres[gIdx - 1];
 
         String publisher = InputReader.readNonEmptyString("Enter Publisher / Studio name");
-        double basePrice = InputReader.readDouble("Enter Base Price", 0.0, 999.99);
+        double basePrice = InputReader.readDouble("Enter Base Price", 0.0, 50000.0);
         double discount = InputReader.readDouble("Enter Launch Discount % (0 for none)", 0.0, 90.0);
         double rating = InputReader.readDouble("Initial Review Rating (1.0 to 5.0)", 1.0, 5.0);
         int year = InputReader.readInt("Release Year", 1990, 2030);
@@ -132,7 +132,7 @@ public class AdminView {
         if ("DELUXE".equals(type)) {
             boolean seasonPass = InputReader.readBoolean("Include Season Pass?");
             boolean ost = InputReader.readBoolean("Include Digital Soundtrack & Artbook?");
-            double premium = InputReader.readDouble("Bonus Bundle Premium Value", 5.0, 100.0);
+            double premium = InputReader.readDouble("Bonus Bundle Premium Value", 50.0, 10000.0);
             extra1 = String.valueOf(seasonPass);
             extra2 = String.valueOf(ost);
             extra3 = String.valueOf(premium);
@@ -159,11 +159,11 @@ public class AdminView {
         String gameId = InputReader.readNonEmptyString("Enter Game ID to update discount");
         try {
             Game game = catalogService.getGameById(gameId);
-            System.out.printf("Current: %s | Base Price: $%.2f | Current Discount: %.0f%%\n",
+            System.out.printf("Current: %s | Base Price: ₹%.2f | Current Discount: %.0f%%\n",
                     game.getTitle(), game.getBasePrice(), game.getDiscountPercentage());
             double newDiscount = InputReader.readDouble("Enter new discount percentage (0 to 90%)", 0.0, 90.0);
             catalogService.updateDiscount(gameId, newDiscount);
-            System.out.printf(ConsoleColors.GREEN + "✓ Discount updated! New Final Price for '%s': $%.2f\n" + ConsoleColors.RESET,
+            System.out.printf(ConsoleColors.GREEN + "✓ Discount updated! New Final Price for '%s': ₹%.2f\n" + ConsoleColors.RESET,
                     game.getTitle(), game.calculateFinalPrice());
         } catch (GameNotFoundException e) {
             System.out.println(ConsoleColors.RED + e.getMessage() + ConsoleColors.RESET);
@@ -202,10 +202,10 @@ public class AdminView {
         System.out.println("+" + "-".repeat(50) + "+");
         System.out.printf("| Total Orders Processed:     %-20d |\n", orders.size());
         System.out.printf("| Total Games Sold:           %-20d |\n", totalGamesPurchased);
-        System.out.printf("| Gross Lifetime Revenue:     $%-19.2f |\n", totalRevenue);
-        System.out.printf("| Total Promotional Savings:  $%-19.2f |\n", totalDiscountsGiven);
+        System.out.printf("| Gross Lifetime Revenue:     ₹%-19.2f |\n", totalRevenue);
+        System.out.printf("| Total Promotional Savings:  ₹%-19.2f |\n", totalDiscountsGiven);
         double aov = orders.isEmpty() ? 0.0 : totalRevenue / orders.size();
-        System.out.printf("| Average Order Value (AOV):  $%-19.2f |\n", aov);
+        System.out.printf("| Average Order Value (AOV):  ₹%-19.2f |\n", aov);
         System.out.println("+" + "-".repeat(50) + "+");
 
         System.out.println("\nRecent Transaction Log:");
@@ -216,7 +216,7 @@ public class AdminView {
                     o.getCustomerUsername(),
                     o.getTimestamp(),
                     String.valueOf(o.getGameTitles().size()),
-                    String.format("$%.2f", o.getFinalTotal()),
+                    String.format("₹%.2f", o.getFinalTotal()),
                     o.getPaymentMethod()
             );
         }
@@ -231,7 +231,7 @@ public class AdminView {
             table.addRow(
                     c.getCode(),
                     String.format("%.0f%%", c.getDiscountPercentage()),
-                    String.format("$%.2f", c.getMinOrderValue()),
+                    String.format("₹%.2f", c.getMinOrderValue()),
                     c.isActive() ? "ACTIVE" : "DISABLED"
             );
         }
@@ -242,7 +242,7 @@ public class AdminView {
         if (opt == 1) {
             String code = InputReader.readNonEmptyString("Enter Coupon Code (e.g., WINTER25)").toUpperCase();
             double discount = InputReader.readDouble("Discount % (1 to 80%)", 1.0, 80.0);
-            double minOrder = InputReader.readDouble("Minimum Order Value ($)", 0.0, 500.0);
+            double minOrder = InputReader.readDouble("Minimum Order Value (₹)", 0.0, 50000.0);
             Coupon coupon = new Coupon(code, discount, minOrder, true);
             couponRepository.save(coupon);
             System.out.println(ConsoleColors.GREEN + "✓ Coupon saved and active!" + ConsoleColors.RESET);
@@ -268,7 +268,7 @@ public class AdminView {
         ConsoleTable table = new ConsoleTable("ID", "Username", "Role", "Email", "Details");
         for (User u : userRepository.findAll()) {
             String details = (u instanceof Customer c)
-                    ? String.format("Wallet: $%.2f | %d games", c.getWalletBalance(), c.getOwnedGameIds().size())
+                    ? String.format("Wallet: ₹%.2f | %d games", c.getWalletBalance(), c.getOwnedGameIds().size())
                     : (u instanceof Admin a) ? "Dept: " + a.getDepartment() : "";
             table.addRow(u.getId(), u.getUsername(), u.getRole(), u.getEmail(), details);
         }

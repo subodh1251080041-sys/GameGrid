@@ -46,7 +46,7 @@ public class Coupon {
 
     @Override
     public String toString() {
-        return String.format("Coupon[%s]: %d%% OFF on orders over $%.2f (%s)",
+        return String.format("Coupon[%s]: %d%% OFF on orders over ₹%.2f (%s)",
                 code, (int) discountPercentage, minOrderValue, active ? "Active" : "Inactive");
     }
 }
